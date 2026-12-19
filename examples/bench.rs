@@ -71,7 +71,11 @@ fn main() -> kvs::Result<()> {
     for h in handles {
         h.join().unwrap();
     }
-    report("get, random keys (4 threads)", KEYS * threads, start.elapsed());
+    report(
+        "get, random keys (4 threads)",
+        KEYS * threads,
+        start.elapsed(),
+    );
 
     // Overwrite everything once, so half the log is dead, then compact.
     for i in 0..KEYS {
