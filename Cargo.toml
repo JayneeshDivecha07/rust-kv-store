@@ -1,0 +1,19 @@
+[package]
+name = "kvs"
+version = "0.1.0"
+edition = "2021"
+description = "A log-structured key-value store (Bitcask design) with crash recovery, compaction and a TCP server. No dependencies."
+license = "MIT"
+
+[dependencies]
+
+[[bin]]
+name = "kvs-server"
+path = "src/bin/server.rs"
+
+[[bin]]
+name = "kvs-cli"
+path = "src/bin/cli.rs"
+
+[profile.release]
+debug = 1
