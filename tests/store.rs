@@ -9,11 +9,18 @@ use std::sync::Arc;
 use std::thread;
 
 fn small_files() -> Options {
-    Options { sync: SyncPolicy::Never, max_file_size: 4096, compaction_threshold: None }
+    Options {
+        sync: SyncPolicy::Never,
+        max_file_size: 4096,
+        compaction_threshold: None,
+    }
 }
 
 fn log_files(dir: &TempDir) -> Vec<std::path::PathBuf> {
-    let mut files: Vec<_> = fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().path()).collect();
+    let mut files: Vec<_> = fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
     files.sort();
     files
 }
@@ -61,13 +68,18 @@ fn rolls_over_to_new_files_and_reads_across_them() {
     let dir = TempDir::new();
     let store = KvStore::open_with(&dir.0, small_files()).unwrap();
     for i in 0..500u32 {
-        store.set(format!("key{i}").as_bytes(), &[i as u8; 50]).unwrap();
+        store
+            .set(format!("key{i}").as_bytes(), &[i as u8; 50])
+            .unwrap();
     }
     assert!(log_files(&dir).len() > 5);
     drop(store);
     let store = KvStore::open_with(&dir.0, small_files()).unwrap();
     for i in 0..500u32 {
-        assert_eq!(store.get(format!("key{i}").as_bytes()).unwrap(), Some(vec![i as u8; 50]));
+        assert_eq!(
+            store.get(format!("key{i}").as_bytes()).unwrap(),
+            Some(vec![i as u8; 50])
+        );
     }
 }
 
@@ -77,7 +89,9 @@ fn compaction_reclaims_space_and_keeps_live_data() {
     let store = KvStore::open_with(&dir.0, small_files()).unwrap();
     for round in 0..20u8 {
         for i in 0..50u32 {
-            store.set(format!("key{i}").as_bytes(), &[round; 40]).unwrap();
+            store
+                .set(format!("key{i}").as_bytes(), &[round; 40])
+                .unwrap();
         }
     }
     store.remove(b"key0").unwrap();
@@ -103,7 +117,10 @@ fn compaction_reclaims_space_and_keeps_live_data() {
 #[test]
 fn automatic_compaction_triggers_on_threshold() {
     let dir = TempDir::new();
-    let options = Options { compaction_threshold: Some(10_000), ..small_files() };
+    let options = Options {
+        compaction_threshold: Some(10_000),
+        ..small_files()
+    };
     let store = KvStore::open_with(&dir.0, options).unwrap();
     for _ in 0..1000 {
         store.set(b"same-key", &[7; 100]).unwrap();
@@ -118,12 +135,19 @@ fn recovers_from_a_torn_write_at_the_end_of_the_log() {
     {
         let store = KvStore::open(&dir.0).unwrap();
         store.set(b"safe", b"value").unwrap();
-        store.set(b"torn", b"this record will be cut short").unwrap();
+        store
+            .set(b"torn", b"this record will be cut short")
+            .unwrap();
     }
     // Simulate a crash mid-write: chop the last record in half.
     let path = log_files(&dir).pop().unwrap();
     let len = fs::metadata(&path).unwrap().len();
-    OpenOptions::new().write(true).open(&path).unwrap().set_len(len - 10).unwrap();
+    OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(len - 10)
+        .unwrap();
 
     let store = KvStore::open(&dir.0).unwrap();
     assert_eq!(store.get(b"safe").unwrap(), Some(b"value".to_vec()));
@@ -143,7 +167,12 @@ fn garbage_appended_after_a_crash_is_discarded() {
     let dir = TempDir::new();
     KvStore::open(&dir.0).unwrap().set(b"k", b"v").unwrap();
     let path = log_files(&dir).pop().unwrap();
-    OpenOptions::new().append(true).open(&path).unwrap().write_all(&[0xAB; 37]).unwrap();
+    OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap()
+        .write_all(&[0xAB; 37])
+        .unwrap();
     let store = KvStore::open(&dir.0).unwrap();
     assert_eq!(store.get(b"k").unwrap(), Some(b"v".to_vec()));
     assert_eq!(store.recovery_report().truncated_bytes, 37);
@@ -172,7 +201,10 @@ fn corruption_in_an_older_file_is_reported_not_hidden() {
 fn rejects_oversized_keys() {
     let dir = TempDir::new();
     let store = KvStore::open(&dir.0).unwrap();
-    assert!(matches!(store.set(&vec![0; 70_000], b"v"), Err(Error::KeyTooLarge(70_000))));
+    assert!(matches!(
+        store.set(&vec![0; 70_000], b"v"),
+        Err(Error::KeyTooLarge(70_000))
+    ));
 }
 
 #[test]
@@ -184,7 +216,12 @@ fn concurrent_readers_and_writers() {
             let store = Arc::clone(&store);
             thread::spawn(move || {
                 for i in 0..500u32 {
-                    store.set(format!("t{t}-{i}").as_bytes(), format!("{t}:{i}").as_bytes()).unwrap();
+                    store
+                        .set(
+                            format!("t{t}-{i}").as_bytes(),
+                            format!("{t}:{i}").as_bytes(),
+                        )
+                        .unwrap();
                 }
             })
         })
@@ -228,10 +265,18 @@ fn randomised_operations_match_a_hashmap_model() {
                     model.insert(key, value);
                 }
                 55..=74 => {
-                    assert_eq!(store.remove(&key).unwrap(), model.remove(&key).is_some(), "seed {seed} step {step}");
+                    assert_eq!(
+                        store.remove(&key).unwrap(),
+                        model.remove(&key).is_some(),
+                        "seed {seed} step {step}"
+                    );
                 }
                 75..=96 => {
-                    assert_eq!(store.get(&key).unwrap(), model.get(&key).cloned(), "seed {seed} step {step}");
+                    assert_eq!(
+                        store.get(&key).unwrap(),
+                        model.get(&key).cloned(),
+                        "seed {seed} step {step}"
+                    );
                 }
                 97 => store.compact().unwrap(),
                 98 => {
@@ -242,7 +287,12 @@ fn randomised_operations_match_a_hashmap_model() {
                     // Crash: append half a record, as if the process died mid-write.
                     drop(store);
                     let path = log_files(&dir).pop().unwrap();
-                    OpenOptions::new().append(true).open(&path).unwrap().write_all(&[9, 9, 9, 9, 3, 0]).unwrap();
+                    OpenOptions::new()
+                        .append(true)
+                        .open(&path)
+                        .unwrap()
+                        .write_all(&[9, 9, 9, 9, 3, 0])
+                        .unwrap();
                     store = KvStore::open_with(&dir.0, small_files()).unwrap();
                 }
             }

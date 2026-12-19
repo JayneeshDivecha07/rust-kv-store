@@ -20,7 +20,8 @@ pub const MAX_VALUE_LEN: usize = 64 * 1024 * 1024;
 /// Encode a put (`Some(value)`) or delete (`None`) into bytes ready to append.
 pub fn encode(key: &[u8], value: Option<&[u8]>) -> Vec<u8> {
     let val_len = value.map_or(TOMBSTONE, |v| v.len() as u32);
-    let mut buf = Vec::with_capacity(HEADER_LEN as usize + key.len() + value.map_or(0, |v| v.len()));
+    let mut buf =
+        Vec::with_capacity(HEADER_LEN as usize + key.len() + value.map_or(0, |v| v.len()));
     buf.extend_from_slice(&[0; 4]); // CRC placeholder
     buf.extend_from_slice(&(key.len() as u32).to_le_bytes());
     buf.extend_from_slice(&val_len.to_le_bytes());
@@ -91,7 +92,11 @@ pub fn read(reader: &mut impl Read) -> Result<Record, ReadError> {
 
     let value = (!is_tombstone).then(|| body.split_off(key_len));
     body.truncate(key_len);
-    Ok(Record { key: body, value, len: HEADER_LEN + (key_len + val_len) as u64 })
+    Ok(Record {
+        key: body,
+        value,
+        len: HEADER_LEN + (key_len + val_len) as u64,
+    })
 }
 
 /// Like `read_exact`, but reports how many bytes it got instead of failing
@@ -119,7 +124,10 @@ mod tests {
         bytes.extend(encode(b"name", None));
         let mut reader = &bytes[..];
         let put = read(&mut reader).unwrap();
-        assert_eq!((put.key.as_slice(), put.value.as_deref()), (&b"name"[..], Some(&b"Ada"[..])));
+        assert_eq!(
+            (put.key.as_slice(), put.value.as_deref()),
+            (&b"name"[..], Some(&b"Ada"[..]))
+        );
         assert_eq!(put.len, HEADER_LEN + 7);
         let del = read(&mut reader).unwrap();
         assert_eq!(del.value, None);
@@ -136,7 +144,10 @@ mod tests {
     fn truncated_record_is_corrupt() {
         let bytes = encode(b"key", Some(b"value"));
         for cut in 1..bytes.len() {
-            assert!(matches!(read(&mut &bytes[..cut]), Err(ReadError::Corrupt)), "cut at {cut}");
+            assert!(
+                matches!(read(&mut &bytes[..cut]), Err(ReadError::Corrupt)),
+                "cut at {cut}"
+            );
         }
     }
 

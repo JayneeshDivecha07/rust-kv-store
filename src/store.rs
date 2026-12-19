@@ -48,7 +48,11 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { sync: SyncPolicy::Never, max_file_size: 64 << 20, compaction_threshold: Some(256 << 20) }
+        Options {
+            sync: SyncPolicy::Never,
+            max_file_size: 64 << 20,
+            compaction_threshold: Some(256 << 20),
+        }
     }
 }
 
@@ -112,17 +116,32 @@ impl KvStore {
         let dir = dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir)?;
         let ids = existing_log_ids(&dir)?;
-        let mut inner = Inner { index: HashMap::new(), files: BTreeMap::new(), active_id: 0, active_len: 0, dead_bytes: 0 };
-        let mut report = RecoveryReport { files: ids.len(), ..Default::default() };
+        let mut inner = Inner {
+            index: HashMap::new(),
+            files: BTreeMap::new(),
+            active_id: 0,
+            active_len: 0,
+            dead_bytes: 0,
+        };
+        let mut report = RecoveryReport {
+            files: ids.len(),
+            ..Default::default()
+        };
 
         for (n, &id) in ids.iter().enumerate() {
             let is_newest = n + 1 == ids.len();
-            let file = OpenOptions::new().read(true).append(true).open(log_path(&dir, id))?;
+            let file = OpenOptions::new()
+                .read(true)
+                .append(true)
+                .open(log_path(&dir, id))?;
             let valid_len = replay(&file, id, &mut inner)?;
             let actual_len = file.metadata()?.len();
             if valid_len < actual_len {
                 if !is_newest {
-                    return Err(Error::Corrupt { file_id: id, offset: valid_len });
+                    return Err(Error::Corrupt {
+                        file_id: id,
+                        offset: valid_len,
+                    });
                 }
                 // Crash recovery: drop the half-written tail so new records
                 // are appended after the last good one.
@@ -138,7 +157,12 @@ impl KvStore {
             Self::start_file(&dir, &mut inner, 1)?;
         }
         report.keys = inner.index.len();
-        Ok(KvStore { dir, options, inner: RwLock::new(inner), recovery: report })
+        Ok(KvStore {
+            dir,
+            options,
+            inner: RwLock::new(inner),
+            recovery: report,
+        })
     }
 
     pub fn recovery_report(&self) -> &RecoveryReport {
@@ -149,7 +173,9 @@ impl KvStore {
         // A read lock: any number of readers at once. `read_at` reads at an
         // offset without moving a shared file cursor, so readers don't clash.
         let inner = self.inner.read().unwrap();
-        let Some(loc) = inner.index.get(key) else { return Ok(None) };
+        let Some(loc) = inner.index.get(key) else {
+            return Ok(None);
+        };
         let mut value = vec![0u8; loc.value_len as usize];
         inner.files[&loc.file_id].read_exact_at(&mut value, loc.value_offset)?;
         Ok(Some(value))
@@ -201,7 +227,9 @@ impl KvStore {
     fn write(&self, key: &[u8], value: Option<&[u8]>) -> Result<()> {
         let bytes = record::encode(key, value);
         let mut inner = self.inner.write().unwrap();
-        if inner.active_len > 0 && inner.active_len + bytes.len() as u64 > self.options.max_file_size {
+        if inner.active_len > 0
+            && inner.active_len + bytes.len() as u64 > self.options.max_file_size
+        {
             let next = inner.active_id + 1;
             Self::start_file(&self.dir, &mut inner, next)?;
         }
@@ -217,13 +245,16 @@ impl KvStore {
         inner.active_len += bytes.len() as u64;
 
         let previous = match value {
-            Some(v) => inner.index.insert(key.to_vec(), Location {
-                file_id: active_id,
-                record_offset,
-                record_len: bytes.len() as u64,
-                value_offset: record_offset + record::HEADER_LEN + key.len() as u64,
-                value_len: v.len() as u32,
-            }),
+            Some(v) => inner.index.insert(
+                key.to_vec(),
+                Location {
+                    file_id: active_id,
+                    record_offset,
+                    record_len: bytes.len() as u64,
+                    value_offset: record_offset + record::HEADER_LEN + key.len() as u64,
+                    value_len: v.len() as u32,
+                },
+            ),
             None => {
                 // The tombstone itself is dead weight as soon as it's written:
                 // it only exists to override older records during replay.
@@ -235,7 +266,11 @@ impl KvStore {
             inner.dead_bytes += old.record_len;
         }
 
-        if self.options.compaction_threshold.is_some_and(|t| inner.dead_bytes >= t) {
+        if self
+            .options
+            .compaction_threshold
+            .is_some_and(|t| inner.dead_bytes >= t)
+        {
             self.compact_locked(&mut inner)?;
         }
         Ok(())
@@ -258,14 +293,17 @@ impl KvStore {
         Self::start_file(&self.dir, inner, out_id)?;
 
         // Copy entries in disk order, so the old files are read sequentially.
-        let mut live: Vec<(Vec<u8>, Location)> = inner.index.iter().map(|(k, l)| (k.clone(), *l)).collect();
+        let mut live: Vec<(Vec<u8>, Location)> =
+            inner.index.iter().map(|(k, l)| (k.clone(), *l)).collect();
         live.sort_unstable_by_key(|(_, l)| (l.file_id, l.record_offset));
 
         let mut buf = Vec::new();
         for (key, loc) in live {
             buf.resize(loc.record_len as usize, 0);
             inner.files[&loc.file_id].read_exact_at(&mut buf, loc.record_offset)?;
-            if inner.active_len > 0 && inner.active_len + loc.record_len > self.options.max_file_size {
+            if inner.active_len > 0
+                && inner.active_len + loc.record_len > self.options.max_file_size
+            {
                 inner.files[&out_id].sync_all()?;
                 out_id += 1;
                 Self::start_file(&self.dir, inner, out_id)?;
@@ -273,12 +311,15 @@ impl KvStore {
             let record_offset = inner.active_len;
             inner.files.get_mut(&out_id).unwrap().write_all(&buf)?;
             inner.active_len += loc.record_len;
-            inner.index.insert(key, Location {
-                file_id: out_id,
-                record_offset,
-                value_offset: record_offset + (loc.value_offset - loc.record_offset),
-                ..loc
-            });
+            inner.index.insert(
+                key,
+                Location {
+                    file_id: out_id,
+                    record_offset,
+                    value_offset: record_offset + (loc.value_offset - loc.record_offset),
+                    ..loc
+                },
+            );
         }
         inner.files[&out_id].sync_all()?;
         File::open(&self.dir)?.sync_all()?; // make the new file names durable
@@ -293,7 +334,11 @@ impl KvStore {
     }
 
     fn start_file(dir: &Path, inner: &mut Inner, id: u64) -> Result<()> {
-        let file = OpenOptions::new().read(true).append(true).create_new(true).open(log_path(dir, id))?;
+        let file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create_new(true)
+            .open(log_path(dir, id))?;
         inner.files.insert(id, file);
         inner.active_id = id;
         inner.active_len = 0;
@@ -313,13 +358,16 @@ fn replay(file: &File, file_id: u64, inner: &mut Inner) -> Result<u64> {
             Err(ReadError::Io(e)) => return Err(e.into()),
         };
         let previous = match &rec.value {
-            Some(v) => inner.index.insert(rec.key.clone(), Location {
-                file_id,
-                record_offset: offset,
-                record_len: rec.len,
-                value_offset: offset + rec.value_offset(),
-                value_len: v.len() as u32,
-            }),
+            Some(v) => inner.index.insert(
+                rec.key.clone(),
+                Location {
+                    file_id,
+                    record_offset: offset,
+                    record_len: rec.len,
+                    value_offset: offset + rec.value_offset(),
+                    value_len: v.len() as u32,
+                },
+            ),
             None => {
                 inner.dead_bytes += rec.len;
                 inner.index.remove(&rec.key)

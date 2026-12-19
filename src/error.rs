@@ -7,7 +7,10 @@ pub enum Error {
     /// A damaged record in a log file that is not the newest one. The newest
     /// file's damaged tail is expected after a crash and repaired on open;
     /// damage anywhere else means data was lost, so the store refuses to guess.
-    Corrupt { file_id: u64, offset: u64 },
+    Corrupt {
+        file_id: u64,
+        offset: u64,
+    },
     KeyTooLarge(usize),
     ValueTooLarge(usize),
 }
